@@ -2486,6 +2486,8 @@ async def lifespan(app: FastAPI):
             "mqtt_password": await get_setting(db, "mqtt_password") or "",
             "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "bambuddy",
             "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+            "mqtt_ha_discovery_enabled": (await get_setting(db, "mqtt_ha_discovery_enabled") or "false") == "true",
+            "mqtt_ha_discovery_prefix": await get_setting(db, "mqtt_ha_discovery_prefix") or "homeassistant",
         }
         await mqtt_relay.configure(mqtt_settings)
 
@@ -2511,6 +2513,29 @@ async def lifespan(app: FastAPI):
     # Connect to all active printers
     async with async_session() as db:
         await init_printer_connections(db)
+
+    # Publish HA MQTT Discovery configs if enabled
+    if mqtt_relay.discovery_service.enabled and mqtt_relay.connected:
+        try:
+            from backend.app.models.printer import Printer
+
+            async with async_session() as db:
+                result = await db.execute(select(Printer).where(Printer.is_active.is_(True)))
+                printers = result.scalars().all()
+                printer_list = [
+                    {
+                        "serial": p.serial_number,
+                        "name": p.name,
+                        "model": p.model or "Unknown",
+                        "firmware_version": "",
+                    }
+                    for p in printers
+                ]
+                if printer_list:
+                    mqtt_relay.discovery_service.publish_all_discoveries(printer_list)
+                    logging.info("Published HA MQTT Discovery for %d printers", len(printer_list))
+        except Exception as e:
+            logging.warning("Failed to publish HA MQTT Discovery: %s", e)
 
     # Auto-connect to Spoolman if enabled
     async with async_session() as db:
