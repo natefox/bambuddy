@@ -96,6 +96,8 @@ class AppSettings(BaseModel):
     mqtt_password: str = Field(default="", description="MQTT password for authentication (optional)")
     mqtt_topic_prefix: str = Field(default="bambuddy", description="Topic prefix for all published messages")
     mqtt_use_tls: bool = Field(default=False, description="Use TLS/SSL encryption for MQTT connection")
+    mqtt_ha_discovery_enabled: bool = Field(default=False, description="Enable Home Assistant MQTT auto-discovery")
+    mqtt_ha_discovery_prefix: str = Field(default="homeassistant", description="HA MQTT discovery topic prefix")
 
     # External URL for notifications
     external_url: str = Field(
@@ -177,6 +179,8 @@ class AppSettingsUpdate(BaseModel):
     mqtt_password: str | None = None
     mqtt_topic_prefix: str | None = None
     mqtt_use_tls: bool | None = None
+    mqtt_ha_discovery_enabled: bool | None = None
+    mqtt_ha_discovery_prefix: str | None = None
     external_url: str | None = None
     ha_enabled: bool | None = None
     ha_url: str | None = None

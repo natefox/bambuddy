@@ -1,4 +1,17 @@
 services:
+  # MQTT broker for integration tests
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: bambuddy-test-mosquitto
+    volumes:
+      - ./tests/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/#", "-C", "1", "-i", "healthcheck", "-W", "3"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
   # Backend unit tests
   backend-test:
     build:
@@ -6,11 +19,15 @@ services:
       dockerfile: Dockerfile.test
       target: backend-test
     container_name: bambuddy-backend-test
+    depends_on:
+      mosquitto:
+        condition: service_healthy
     volumes:
       - ./backend:/app/backend:ro
     environment:
       - TESTING=1
       - PYTHONUNBUFFERED=1
+      - MQTT_TEST_BROKER=mosquitto
 
   # Frontend unit tests
   frontend-test:

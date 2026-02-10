@@ -72,6 +72,7 @@ async def get_settings(
                 "ftp_retry_enabled",
                 "mqtt_enabled",
                 "mqtt_use_tls",
+                "mqtt_ha_discovery_enabled",
                 "ha_enabled",
                 "per_printer_mapping_expanded",
                 "prometheus_enabled",
@@ -122,6 +123,8 @@ async def update_settings(
         "mqtt_password",
         "mqtt_topic_prefix",
         "mqtt_use_tls",
+        "mqtt_ha_discovery_enabled",
+        "mqtt_ha_discovery_prefix",
     }
     mqtt_updated = bool(mqtt_keys & set(update_data.keys()))
 
@@ -152,6 +155,8 @@ async def update_settings(
                 "mqtt_password": await get_setting(db, "mqtt_password") or "",
                 "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "bambuddy",
                 "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+                "mqtt_ha_discovery_enabled": (await get_setting(db, "mqtt_ha_discovery_enabled") or "false") == "true",
+                "mqtt_ha_discovery_prefix": await get_setting(db, "mqtt_ha_discovery_prefix") or "homeassistant",
             }
             await mqtt_relay.configure(mqtt_settings)
         except Exception:

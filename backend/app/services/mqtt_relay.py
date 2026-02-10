@@ -35,6 +35,7 @@ class MQTTRelayService:
         self._port = 1883
         self._last_printer_status: dict[int, float] = {}  # printer_id -> last publish timestamp
         self._smart_plug_service = None  # Lazy import to avoid circular dependency
+        self._discovery_service = None  # Lazy import for HA MQTT Discovery
         self._settings: dict = {}  # Store settings for smart plug service
 
     async def configure(self, settings: dict) -> bool:
@@ -77,6 +78,9 @@ class MQTTRelayService:
         # Configure smart plug service with same settings
         await self._configure_smart_plug_service(settings)
 
+        # Configure HA MQTT Discovery service
+        self.discovery_service.configure(settings)
+
         return result
 
     async def _configure_smart_plug_service(self, settings: dict):
@@ -99,6 +103,15 @@ class MQTTRelayService:
 
             self._smart_plug_service = mqtt_smart_plug_service
         return self._smart_plug_service
+
+    @property
+    def discovery_service(self):
+        """Get the MQTT HA Discovery service instance."""
+        if self._discovery_service is None:
+            from backend.app.services.mqtt_discovery import MQTTDiscoveryService
+
+            self._discovery_service = MQTTDiscoveryService(self)
+        return self._discovery_service
 
     async def _connect(self, broker: str, port: int, username: str, password: str, use_tls: bool) -> bool:
         """Establish MQTT connection."""
@@ -166,6 +179,12 @@ class MQTTRelayService:
             logger.info("MQTT relay connected successfully")
             # Publish online status
             self._publish_status("online")
+            # Subscribe to HA birth topic for discovery re-publish
+            if self.discovery_service.enabled:
+                ha_prefix = self.discovery_service.ha_prefix
+                client.subscribe(f"{ha_prefix}/status", qos=1)
+                client.on_message = self._on_message
+                logger.info("Subscribed to HA birth topic: %s/status", ha_prefix)
         else:
             self.connected = False
             logger.error("MQTT relay connection failed: %s", reason_code)
@@ -187,6 +206,23 @@ class MQTTRelayService:
             logger.warning("MQTT relay disconnected: %s", rc)
         else:
             logger.info("MQTT relay disconnected cleanly")
+
+    def _on_message(
+        self,
+        client: mqtt.Client,
+        userdata: Any,
+        message: mqtt.MQTTMessage,
+    ):
+        """Handle incoming MQTT messages (HA birth detection)."""
+        try:
+            ha_prefix = self.discovery_service.ha_prefix
+            if message.topic == f"{ha_prefix}/status":
+                payload_str = message.payload.decode("utf-8", errors="replace")
+                if payload_str.strip().lower() == "online":
+                    logger.info("Home Assistant birth message detected, re-publishing discoveries")
+                    self.discovery_service.on_ha_birth()
+        except Exception as e:
+            logger.debug("MQTT message handler error: %s", e)
 
     async def disconnect(self):
         """Disconnect from MQTT broker."""
@@ -210,14 +246,15 @@ class MQTTRelayService:
             retain=True,
         )
 
-    def _publish(self, topic: str, payload: dict, retain: bool = False):
+    def _publish(self, topic: str, payload: dict | str, retain: bool = False):
         """Publish message to MQTT broker."""
         if not self.client or not self.connected:
             return
 
         try:
             with self._lock:
-                self.client.publish(topic, json.dumps(payload, default=str), qos=1, retain=retain)
+                data = payload if isinstance(payload, str) else json.dumps(payload, default=str)
+                self.client.publish(topic, data, qos=1, retain=retain)
         except Exception as e:
             logger.debug("MQTT publish error: %s", e)
 
